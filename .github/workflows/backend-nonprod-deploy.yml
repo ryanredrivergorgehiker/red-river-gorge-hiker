@@ -37,7 +37,8 @@ jobs:
       !(github.event_name == 'push' &&
       ((github.repository == 'ryanredrivergorgehiker/red-river-gorge-hiker' &&
         github.ref == 'refs/heads/backend/phase-3-nonprod' &&
-        github.event.before == '5f03599b0656e008172838b04d2055287c7afadb') ||
+        (github.event.before == '5f03599b0656e008172838b04d2055287c7afadb' ||
+         github.event.before == 'c2565c738e105c863677368b73b6107a2fdf5c9d')) ||
        startsWith(github.event.head_commit.message, '[regional-readonly-verification]') || startsWith(github.event.head_commit.message, '[regional-inactive-stage]') || startsWith(github.event.head_commit.message, '[regional-functions-deploy]') || startsWith(github.event.head_commit.message, '[regional-nonprod-activate]') || startsWith(github.event.head_commit.message, '[lane20-owner-local-core')))
     runs-on: ubuntu-latest
     timeout-minutes: 50
@@ -344,6 +345,7 @@ jobs:
       github.ref == 'refs/heads/backend/phase-3-nonprod' &&
       github.run_attempt == 1 &&
       github.event.before != '5f03599b0656e008172838b04d2055287c7afadb' &&
+      github.event.before != 'c2565c738e105c863677368b73b6107a2fdf5c9d' &&
       startsWith(github.event.head_commit.message, '[regional-readonly-verification]')
     runs-on: ubuntu-latest
     timeout-minutes: 12
@@ -414,6 +416,7 @@ jobs:
       github.ref == 'refs/heads/backend/phase-3-nonprod' &&
       github.run_attempt == 1 &&
       github.event.before != '5f03599b0656e008172838b04d2055287c7afadb' &&
+      github.event.before != 'c2565c738e105c863677368b73b6107a2fdf5c9d' &&
       startsWith(github.event.head_commit.message, '[regional-inactive-stage]')
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -497,6 +500,7 @@ jobs:
       github.ref == 'refs/heads/backend/phase-3-nonprod' &&
       github.run_attempt == 1 &&
       github.event.before != '5f03599b0656e008172838b04d2055287c7afadb' &&
+      github.event.before != 'c2565c738e105c863677368b73b6107a2fdf5c9d' &&
       startsWith(github.event.head_commit.message, '[regional-functions-deploy]')
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -567,9 +571,9 @@ jobs:
       github.repository == 'ryanredrivergorgehiker/red-river-gorge-hiker' &&
       github.ref == 'refs/heads/backend/phase-3-nonprod' &&
       github.run_attempt == 1 && !github.event.deleted &&
-      github.event.before == '5f03599b0656e008172838b04d2055287c7afadb' &&
+      github.event.before == 'c2565c738e105c863677368b73b6107a2fdf5c9d' &&
       github.event.head_commit.id == github.sha &&
-      github.event.head_commit.message == '[lane20-owner-local-core-account-api-d9aafca]'
+      github.event.head_commit.message == '[lane20-owner-local-core-account-api-direct-v2-d9aafca]'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     permissions:
@@ -581,41 +585,61 @@ jobs:
           ref: ${{ github.sha }}
           fetch-depth: 2
           persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version: '22.14.0'
-      - name: Verify the exact qualified source and build inputs before authentication
+      - name: Verify the reviewed workflow and assemble the exact qualified source ZIP
         shell: bash
         run: |
           set -euo pipefail
-          base='5f03599b0656e008172838b04d2055287c7afadb'
-          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git show -s --format=%P HEAD)" = "$base"
-          test "$(git show -s --format=%B HEAD)" = '[lane20-owner-local-core-account-api-d9aafca]'
-          test "$(git rev-parse HEAD:backend)" = '0ff0f312473e858b326757d22dd99372a3eb7172'
-          git diff --check "$base" HEAD
-          git diff --name-only "$base" HEAD | diff -u - <(printf '%s\n' \
-            .github/lane20-owner-core-functions-package-lock.json \
-            .github/workflows/backend-nonprod-deploy.yml \
-            backend/functions/src/index.js \
-            backend/functions/src/ownerLocalCore.js \
-            backend/functions/src/store.js \
-            backend/functions/test/ownerLocalCore.test.js)
-          printf '%s  %s\n' 5dfbb54b7b0bb3250d2dcc558e4b558784166548e7c7e88729fbcc83e8e493d1 \
-            .github/lane20-owner-core-functions-package-lock.json | sha256sum -c -
-          cp .github/lane20-owner-core-functions-package-lock.json backend/functions/package-lock.json
-          npm ci --prefix backend/functions --ignore-scripts --no-audit --no-fund
-          node --check backend/functions/src/index.js
-          node --check backend/functions/src/ownerLocalCore.js
-          curl --disable --fail --silent --show-error --location --proto '=https' --max-time 120 \
-            -o "$RUNNER_TEMP/lane20-firebase" \
-            https://github.com/firebase/firebase-tools/releases/download/v15.30.2/firebase-tools-linux
-          printf '%s  %s\n' c831070daf997aa308f7fbe0089b1f0cf3309b0b2c16652d5812e42734e4a2f4 \
-            "$RUNNER_TEMP/lane20-firebase" | sha256sum -c -
-          chmod 700 "$RUNNER_TEMP/lane20-firebase"
-          test "$("$RUNNER_TEMP/lane20-firebase" --version)" = '15.30.2'
-          printf 'Reviewed backend commit %s, deployed backend tree %s\n' \
-            d9aafcacd49b02472cd143d54ea7c1c06a39672b "$(git rev-parse HEAD:backend)"
+          umask 077
+          base='c2565c738e105c863677368b73b6107a2fdf5c9d'
+          require() {
+            local label=$1
+            shift
+            if "$@"; then printf 'PASS %s\n' "$label"; else printf 'FAIL %s\n' "$label"; return 1; fi
+          }
+          require checkout-identity test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          require expected-parent test "$(git show -s --format=%P HEAD)" = "$base"
+          require exact-purpose-marker test "$(git show -s --format=%B HEAD)" = '[lane20-owner-local-core-account-api-direct-v2-d9aafca]'
+          require qualified-backend-tree test "$(git rev-parse HEAD:backend)" = '0ff0f312473e858b326757d22dd99372a3eb7172'
+          require clean-patch git diff --check "$base" HEAD
+          require workflow-only-change test "$(git diff --name-only "$base" HEAD)" = '.github/workflows/backend-nonprod-deploy.yml'
+          python3 - <<'EXACT_NODE_SOURCE'
+          import hashlib
+          import io
+          import os
+          import subprocess
+          import zipfile
+          from pathlib import Path
+
+          source_root = "backend/functions/"
+          lock_path = ".github/lane20-owner-core-functions-package-lock.json"
+          runtime_temp = Path(os.environ["RUNNER_TEMP"])
+          lock = subprocess.check_output(["git", "show", "HEAD:" + lock_path])
+          if hashlib.sha256(lock).hexdigest() != "5dfbb54b7b0bb3250d2dcc558e4b558784166548e7c7e88729fbcc83e8e493d1":
+              raise SystemExit("FAIL pinned dependency lock")
+          inputs = {"package-lock.json": lock}
+          tree = subprocess.check_output(["git", "ls-tree", "-rz", "HEAD", "--", source_root])
+          for entry in tree.rstrip(b"\x00").split(b"\x00"):
+              header, pathname = entry.decode("utf-8").split("\t", 1)
+              mode, kind, blob = header.split()
+              relative = pathname.removeprefix(source_root)
+              if (mode, kind) != ("100644", "blob") or not relative or relative in inputs:
+                  raise SystemExit("FAIL source input type or duplicate path")
+              inputs[relative] = subprocess.check_output(["git", "cat-file", "blob", blob])
+          if len(inputs) != 15:
+              raise SystemExit("FAIL exact source input count")
+          output = io.BytesIO()
+          with zipfile.ZipFile(output, mode="w", compression=zipfile.ZIP_STORED) as archive:
+              for name, content in sorted(inputs.items()):
+                  entry = zipfile.ZipInfo(name)
+                  entry.create_system = 3
+                  entry.external_attr = 0o100644 << 16
+                  archive.writestr(entry, content)
+          data = output.getvalue()
+          (runtime_temp / "lane20-source.zip").write_bytes(data)
+          print("Prepared byte-exact source ZIP with", len(inputs), "entries and SHA-256", hashlib.sha256(data).hexdigest())
+          EXACT_NODE_SOURCE
+          printf '%s  %s\n' 6a8a4e77334bc7c6678cce4e795b9d5ce5598041d973e50310f81280df6ec9ef \
+            "$RUNNER_TEMP/lane20-source.zip" | sha256sum -c -
       - name: Use the existing nonproduction deployment identity
         uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
         with:
@@ -627,60 +651,255 @@ jobs:
       - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3
         with:
           project_id: rrgh-nonproduction
-      - name: Confirm both existing services and required cloud resources are already configured
+      - name: Verify prerequisites, perform one source-only update, and verify isolation
         shell: bash
         run: |
           set -euo pipefail
           umask 077
           args=(--project=rrgh-nonproduction --region=us-east5)
-          gcloud functions describe rrghAccountApi --gen2 "${args[@]}" --format=json > "$RUNNER_TEMP/lane20-account-before.json"
-          gcloud functions describe rrghPackageDownload --gen2 "${args[@]}" --format=json > "$RUNNER_TEMP/lane20-download-before.json"
-          jq -e '.environment == "GEN_2" and .state == "ACTIVE" and .buildConfig.runtime == "nodejs22" and .buildConfig.entryPoint == "rrghAccountApi" and .serviceConfig.revision == "rrghaccountapi-00015-sub" and .serviceConfig.allTrafficOnLatestRevision == true and .serviceConfig.serviceAccountEmail == "843975209563-compute@developer.gserviceaccount.com" and ((.serviceConfig.secretEnvironmentVariables // []) | length == 0)' "$RUNNER_TEMP/lane20-account-before.json" > /dev/null
-          jq -e '.state == "ACTIVE" and .serviceConfig.revision == "rrghpackagedownload-00010-fup"' "$RUNNER_TEMP/lane20-download-before.json" > /dev/null
-          gcloud run revisions describe rrghaccountapi-00015-sub "${args[@]}" --format='value(status.imageDigest)' | grep -E '(^|@)sha256:[0-9a-f]{64}$'
-          for service in rrghaccountapi rrghpackagedownload; do
-            gcloud run services get-iam-policy "$service" "${args[@]}" --format=json | jq -S . > "$RUNNER_TEMP/lane20-$service-iam-before.json"
-          done
-          gcloud services list --enabled --project=rrgh-nonproduction --format='value(config.name)' > "$RUNNER_TEMP/lane20-enabled-apis.txt"
+          root="$RUNNER_TEMP"
+          pass() { printf 'PASS %s\n' "$1"; }
+          fail() { printf 'FAIL %s\n' "$1"; exit 1; }
+          capture() {
+            local label=$1 output=$2
+            shift 2
+            if "$@" > "$output" 2> "$output.err" && test -s "$output"; then pass "$label"; else fail "$label"; fi
+          }
+          expect() {
+            local label=$1
+            shift
+            if "$@" >/dev/null 2>&1; then pass "$label"; else fail "$label"; fi
+          }
+          snapshot() {
+            local phase=$1 fn service
+            for fn in rrghAccountApi rrghPackageDownload; do
+              service=$(printf '%s' "$fn" | tr '[:upper:]' '[:lower:]')
+              capture "$phase-$fn-config" "$root/$phase-$fn.json" gcloud functions describe "$fn" --gen2 "${args[@]}" --format=json
+              capture "$phase-$fn-iam" "$root/$phase-$fn-iam.json" gcloud functions get-iam-policy "$fn" --gen2 "${args[@]}" --format=json
+              capture "$phase-$fn-run" "$root/$phase-$fn-run.json" gcloud run services describe "$service" "${args[@]}" --format=json
+              capture "$phase-$fn-run-iam" "$root/$phase-$fn-run-iam.json" gcloud run services get-iam-policy "$service" "${args[@]}" --format=json
+            done
+            capture "$phase-project-iam" "$root/$phase-iam.json" gcloud projects get-iam-policy rrgh-nonproduction --format=json
+            capture "$phase-enabled-apis" "$root/$phase-apis.txt" gcloud services list --enabled --project=rrgh-nonproduction --format='value(config.name)'
+          }
+          source_uri() {
+            jq -er '
+              .buildConfig.sourceProvenance.resolvedStorageSource
+              | select(.bucket == "gcf-v2-sources-843975209563-us-east5")
+              | select(.object | type == "string" and test("^[A-Za-z0-9._/-]+$"))
+              | select(.generation | tostring | test("^[1-9][0-9]*$"))
+              | "gs://\(.bucket)/\(.object)#\(.generation)"' "$1"
+          }
+          snapshot before
+          a="$root/before-rrghAccountApi.json"
+          d="$root/before-rrghPackageDownload.json"
+          expect account-existing-http-v2 jq -e '
+            .name == "projects/rrgh-nonproduction/locations/us-east5/functions/rrghAccountApi"
+            and .environment == "GEN_2" and .state == "ACTIVE" and ((.eventTrigger // {}) | length == 0)
+            and (.kmsKeyName // "") == "" and .buildConfig.runtime == "nodejs22"
+            and .buildConfig.entryPoint == "rrghAccountApi"
+            and .serviceConfig.serviceAccountEmail == "843975209563-compute@developer.gserviceaccount.com"
+            and .serviceConfig.revision == "rrghaccountapi-00015-sub"
+            and .serviceConfig.allTrafficOnLatestRevision and (.serviceConfig.minInstanceCount // 0) == 0
+            and ((.serviceConfig.secretEnvironmentVariables // []) | length == 0)
+            and ((.serviceConfig.secretVolumes // []) | length == 0)' "$a"
+          expect download-existing-http-v2 jq -e '
+            .environment == "GEN_2" and .state == "ACTIVE" and .eventTrigger == null
+            and .serviceConfig.revision == "rrghpackagedownload-00010-fup" and .serviceConfig.allTrafficOnLatestRevision' "$d"
+          expect prior-account-ready-traffic jq -e '
+            ([.status.traffic[] | select(.percent > 0)] | length == 1) and
+            (.status.traffic | any(.revisionName == "rrghaccountapi-00015-sub" and .percent == 100 and .latestRevision == true))' "$root/before-rrghAccountApi-run.json"
+          capture account-rollback-image "$root/rollback.txt" gcloud run revisions describe rrghaccountapi-00015-sub "${args[@]}" --format='value(status.imageDigest)'
+          expect account-exact-prior-image grep -E '(^|@)sha256:205cc00910d66a69b7f214817a60b0d419c2d072c1472382ddd38d66a781c632$' "$root/rollback.txt"
           for service in cloudfunctions cloudbuild artifactregistry run eventarc pubsub storage; do
-            grep -Fxq "$service.googleapis.com" "$RUNNER_TEMP/lane20-enabled-apis.txt"
+            expect "$service-api-unchanged-enabled" grep -Fx "$service.googleapis.com" "$root/before-apis.txt"
           done
-          gcloud projects get-iam-policy rrgh-nonproduction --format=json > "$RUNNER_TEMP/lane20-project-iam.json"
-          for service in eventarc pubsub; do
-            jq -e --arg role "roles/$service.serviceAgent" --arg member "serviceAccount:service-843975209563@gcp-sa-$service.iam.gserviceaccount.com" \
-              '.bindings | any(.role == $role and (.members | index($member) != null) and .condition == null)' \
-              "$RUNNER_TEMP/lane20-project-iam.json" > /dev/null
+          capture registry-read "$root/registry.json" gcloud artifacts repositories describe gcf-artifacts --location=us-east5 --project=rrgh-nonproduction --format=json
+          expect existing-registry-cleanup jq -e '.format == "DOCKER" and .cleanupPolicyDryRun != true and
+            .cleanupPolicies["firebase-functions-cleanup"].action == "DELETE"' "$root/registry.json"
+          old_source=$(source_uri "$a") || fail previous-source-provenance
+          if gcloud storage cat "$old_source" --project=rrgh-nonproduction 2> "$root/prior-source.err" | sha256sum > "$root/prior-source.sha"; then
+            expect exact-prior-source-readable grep -E '^b82ad765eef852c6c91b39162d2bb57e7761c1ffb93f0a10db9617d3857453d1[[:space:]]' "$root/prior-source.sha"
+          else
+            fail prior-source-generation-read
+          fi
+          python3 - "$a" "$d" <<'VERIFIED_BASELINES'
+          import hashlib
+          import json
+          import sys
+
+          def digest(value):
+              return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+          expected = (
+              ("39d481221120b44fa7a1e8f8cb52023361a54e2701d0f96c2446b89ddd267479", "61ab035d56ff7649037f47c13ea59a30a005206eadf167f09770933f59998d59"),
+              ("675ac13f9784245fd02b540d98c8ef2f237ac49c1101f64c99a4fd610830f174", "2c09a3ac793d56ec5f230df76f35fe0a53ded18d95e54c3cee6ae5c3fb4fabff"),
+          )
+          for label, path, baseline in zip(("account", "download"), sys.argv[1:], expected):
+              with open(path) as raw:
+                  record = json.load(raw)
+              build = {k:v for k,v in record["buildConfig"].items() if k not in ("source", "sourceProvenance", "build")}
+              if (digest(record["serviceConfig"]), digest(build)) != baseline:
+                  raise SystemExit("FAIL " + label + " preserved service and build configuration")
+              print("PASS " + label + " preserved service and build configuration")
+          VERIFIED_BASELINES
+          python3 - <<'DIRECT_SOURCE_UPDATE'
+          import hashlib
+          import json
+          import os
+          import re
+          import subprocess
+          import time
+          import urllib.error
+          import urllib.parse
+          import urllib.request
+          from pathlib import Path
+
+          API = "https://cloudfunctions.googleapis.com/v2/"
+          PARENT = "projects/rrgh-nonproduction/locations/us-east5"
+          RESOURCE = PARENT + "/functions/rrghAccountApi"
+          UPLOAD_BUCKET = "gcf-v2-uploads-843975209563.us-east5.cloudfunctions.appspot.com"
+          ZIP_SHA256 = "6a8a4e77334bc7c6678cce4e795b9d5ce5598041d973e50310f81280df6ec9ef"
+          ZIP_BYTES = 205857
+          MASK = "buildConfig.source"
+
+
+          class Rejected(Exception):
+              pass
+
+
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, *args, **kwargs):
+                  return None
+
+
+          def require(condition, label):
+              if not condition:
+                  raise Rejected(label)
+
+
+          def gcp_token():
+              run = subprocess.run(["gcloud", "auth", "print-access-token", "--quiet"],
+                                   capture_output=True, text=True, check=False, timeout=25)
+              token = run.stdout.strip()
+              require(run.returncode == 0 and token and "\n" not in token, "existing WIF token")
+              return token
+
+
+          def send(label, method, url, headers, data=None):
+              request = urllib.request.Request(url, data=data, headers=headers, method=method)
+              try:
+                  with urllib.request.build_opener(NoRedirect).open(request, timeout=35) as response:
+                      return response.headers, response.read(1048576)
+              except urllib.error.HTTPError as error:
+                  raise Rejected(label + " HTTP " + str(error.code)) from None
+              except (urllib.error.URLError, TimeoutError):
+                  raise Rejected(label + " transport outcome unknown") from None
+
+
+          def storage_target(upload):
+              source = upload.get("storageSource", {})
+              bucket = source.get("bucket")
+              obj = source.get("object", "")
+              require(bucket == UPLOAD_BUCKET and re.fullmatch(r"[A-Za-z0-9._/-]+", obj)
+                      and not set(obj.split("/")) & {"", ".", ".."}, "managed intermediate source descriptor")
+              url = upload.get("uploadUrl", "")
+              u = urllib.parse.urlsplit(url)
+              require(u.scheme == "https" and u.netloc == "storage.googleapis.com" and not u.fragment
+                      and urllib.parse.unquote(u.path) == "/" + bucket + "/" + obj,
+                      "signed upload target matches the approved historical Google Storage path")
+              params = urllib.parse.parse_qs(u.query)
+              require(all(params.get(key) for key in ("GoogleAccessId", "Expires", "Signature")),
+                      "existing service-signed upload shape")
+              return url, source
+
+
+          def deploy(archive, call=send, token=gcp_token, pause=time.sleep, now=time.monotonic):
+              require(len(archive) == ZIP_BYTES and hashlib.sha256(archive).hexdigest() == ZIP_SHA256,
+                      "exact reviewed source archive")
+
+              def api(label, method, path, body=None):
+                  headers = {"Authorization": "Bearer " + token(), "Accept": "application/json"}
+                  data = None
+                  if body is not None:
+                      headers["Content-Type"] = "application/json"
+                      data = json.dumps(body, separators=(",", ":")).encode()
+                  _, result = call(label, method, API + path, headers, data)
+                  return json.loads(result)
+
+              # Only the supported source-upload operation in the existing region is used.
+              upload = api("source upload URL", "POST", PARENT + "/functions:generateUploadUrl",
+                           {"environment": "GEN_2"})
+              url, prior = storage_target(upload)
+              headers, _ = call("one signed code PUT", "PUT", url, {"Content-Type": "application/zip"}, archive)
+              generation = str(headers.get("x-goog-generation", ""))
+              require(re.fullmatch(r"[1-9][0-9]*", generation)
+                      and str(prior.get("generation", "0")) in ("0", generation),
+                      "signed PUT returned an exact object generation")
+              source = {"bucket": prior["bucket"], "object": prior["object"], "generation": generation}
+              body = {"name": RESOURCE, "buildConfig": {"source": {"storageSource": source}}}
+              op = api("one existing-function source PATCH", "PATCH", RESOURCE + "?updateMask=" + MASK, body)
+              op_name = op.get("name", "")
+              expected_op = (r"projects/(?:rrgh-nonproduction|843975209563)/locations/us-east5/"
+                             r"operations/[A-Za-z0-9._~-]+")
+              require(re.fullmatch(expected_op, op_name), "same-project regional operation receipt")
+              print("Accepted masked update operation fingerprint", hashlib.sha256(op_name.encode()).hexdigest(), flush=True)
+              deadline = now() + 840
+              while not op.get("done"):
+                  require(now() < deadline, "operation pending at polling deadline")
+                  pause(5)
+                  op = api("operation read", "GET", op_name)
+                  require(op.get("name") == op_name, "same operation across reads")
+              same_function_names = {RESOURCE, RESOURCE.replace("rrgh-nonproduction", "843975209563", 1)}
+              require(not op.get("error") and op.get("response", {}).get("name") in same_function_names,
+                      "terminal operation succeeded for the exact existing function")
+              print("PASS source-only operation completed", flush=True)
+              return {"sourceSHA256": ZIP_SHA256, "operationFingerprint": hashlib.sha256(op_name.encode()).hexdigest(),
+                      "uploadGeneration": generation}
+
+
+          if __name__ == "__main__":
+              try:
+                  root = Path(os.environ["RUNNER_TEMP"])
+                  result = deploy((root / "lane20-source.zip").read_bytes())
+                  (root / "lane20-direct-operation.json").write_text(json.dumps(result) + "\n")
+              except Rejected as error:
+                  raise SystemExit("FAIL " + str(error)) from None
+              except (ValueError, KeyError, TypeError, AttributeError, OSError, subprocess.SubprocessError):
+                  raise SystemExit("FAIL unsupported response or unavailable local deployment input") from None
+          DIRECT_SOURCE_UPDATE
+          snapshot after
+          for item in iam rrghAccountApi-iam rrghAccountApi-run-iam rrghPackageDownload-iam rrghPackageDownload-run-iam rrghPackageDownload; do
+            diff -q <(jq -S . "$root/before-$item.json") <(jq -S . "$root/after-$item.json") >/dev/null || fail "$item equality"
+            pass "$item unchanged"
           done
-          gcloud artifacts repositories describe gcf-artifacts --location=us-east5 --project=rrgh-nonproduction --format=json |
-            jq -e '((.cleanupPolicies // {}) | length > 0) or .labels["firebase-functions-cleanup-opted-out"] == "true"' > /dev/null
-          jq -cS '.serviceConfig' "$RUNNER_TEMP/lane20-account-before.json" | sha256sum
-          jq -cS . "$RUNNER_TEMP/lane20-download-before.json" | sha256sum
-          printf 'Baseline account and download revisions, existing service agents and registry cleanup policy verified.\n'
-      - name: Deploy only the existing nonproduction account callable
-        working-directory: backend
-        shell: bash
-        run: |
-          set -euo pipefail
-          "$RUNNER_TEMP/lane20-firebase" deploy \
-            --project rrgh-nonproduction --only functions:rrgh-account:rrghAccountApi --non-interactive
-      - name: Verify account revision and unchanged download function and access policies
-        shell: bash
-        run: |
-          set -euo pipefail
-          umask 077
-          args=(--project=rrgh-nonproduction --region=us-east5)
-          gcloud functions describe rrghAccountApi --gen2 "${args[@]}" --format=json > "$RUNNER_TEMP/lane20-account-after.json"
-          gcloud functions describe rrghPackageDownload --gen2 "${args[@]}" --format=json > "$RUNNER_TEMP/lane20-download-after.json"
-          diff -q <(jq -S . "$RUNNER_TEMP/lane20-download-before.json") <(jq -S . "$RUNNER_TEMP/lane20-download-after.json")
-          diff -q <(jq -S '.serviceConfig | del(.revision)' "$RUNNER_TEMP/lane20-account-before.json") <(jq -S '.serviceConfig | del(.revision)' "$RUNNER_TEMP/lane20-account-after.json")
-          for service in rrghaccountapi rrghpackagedownload; do
-            gcloud run services get-iam-policy "$service" "${args[@]}" --format=json | jq -S . > "$RUNNER_TEMP/lane20-$service-iam-after.json"
-            cmp "$RUNNER_TEMP/lane20-$service-iam-before.json" "$RUNNER_TEMP/lane20-$service-iam-after.json"
-          done
-          jq -e '.state == "ACTIVE" and .serviceConfig.revision != "rrghaccountapi-00015-sub" and .serviceConfig.allTrafficOnLatestRevision == true and (.buildConfig.build | type == "string")' "$RUNNER_TEMP/lane20-account-after.json" > /dev/null
-          jq '{revision:.serviceConfig.revision,build:.buildConfig.build,sourceGeneration:.buildConfig.sourceProvenance.resolvedStorageSource.generation}' "$RUNNER_TEMP/lane20-account-after.json"
-          revision=$(jq -er .serviceConfig.revision "$RUNNER_TEMP/lane20-account-after.json")
-          gcloud run revisions describe "$revision" "${args[@]}" --format='value(status.imageDigest)' | grep -E '(^|@)sha256:[0-9a-f]{64}$'
+          diff -q <(LC_ALL=C sort "$root/before-apis.txt") <(LC_ALL=C sort "$root/after-apis.txt") >/dev/null || fail enabled-api-equality
+          a2="$root/after-rrghAccountApi.json"
+          diff -q <(jq -S '{buildConfig:(.buildConfig|del(.source,.sourceProvenance,.build)),serviceConfig:(.serviceConfig|del(.revision)),environment,eventTrigger,labels,kmsKeyName}' "$a") \
+                  <(jq -S '{buildConfig:(.buildConfig|del(.source,.sourceProvenance,.build)),serviceConfig:(.serviceConfig|del(.revision)),environment,eventTrigger,labels,kmsKeyName}' "$a2") >/dev/null || fail account-nonsource-configuration-equality
+          expect account-new-build-ready jq -e '
+            .state == "ACTIVE" and .serviceConfig.allTrafficOnLatestRevision == true and
+            (.serviceConfig.revision | type == "string" and . != "rrghaccountapi-00015-sub") and
+            (.buildConfig.build | type == "string" and startswith("projects/"))' "$a2"
+          revision=$(jq -er '.serviceConfig.revision' "$a2")
+          expect account-new-traffic jq -e --arg revision "$revision" '
+            ([.status.traffic[] | select(.percent > 0)] | length == 1) and
+            (.status.traffic | any(.revisionName == $revision and .percent == 100 and .latestRevision == true))' "$root/after-rrghAccountApi-run.json"
+          diff -q <(jq -S '.status.traffic' "$root/before-rrghPackageDownload-run.json") <(jq -S '.status.traffic' "$root/after-rrghPackageDownload-run.json") >/dev/null || fail download-traffic-equality
+          new_source=$(source_uri "$a2") || fail new-source-provenance
+          new_build=$(jq -er '.buildConfig.build' "$a2")
+          old_build=$(jq -er '.buildConfig.build' "$a")
+          expect new-source-generation test "$new_source" != "$old_source"
+          expect new-build-receipt test "$new_build" != "$old_build"
+          if gcloud storage cat "$new_source" --project=rrgh-nonproduction 2> "$root/new-source.err" | sha256sum > "$root/new-source.sha"; then
+            expect exact-deployed-source-bytes grep -E '^6a8a4e77334bc7c6678cce4e795b9d5ce5598041d973e50310f81280df6ec9ef[[:space:]]' "$root/new-source.sha"
+          else
+            fail deployed-source-generation-read
+          fi
+          capture account-new-image "$root/new-image.txt" gcloud run revisions describe "$revision" "${args[@]}" --format='value(status.imageDigest)'
+          expect account-new-image-digest grep -E '(^|@)sha256:[0-9a-f]{64}$' "$root/new-image.txt"
+          printf 'PASS source, build and revision correlation\n'
+          jq '{revision:.serviceConfig.revision,build:.buildConfig.build,sourceGeneration:.buildConfig.sourceProvenance.resolvedStorageSource.generation}' "$a2"
 
   regional-core-nonprod-activate-and-smoke:
     # Authenticated readback, exact staged-document activation and bounded live
@@ -691,6 +910,7 @@ jobs:
       github.ref == 'refs/heads/backend/phase-3-nonprod' &&
       github.run_attempt == 1 &&
       github.event.before != '5f03599b0656e008172838b04d2055287c7afadb' &&
+      github.event.before != 'c2565c738e105c863677368b73b6107a2fdf5c9d' &&
       startsWith(github.event.head_commit.message, '[regional-nonprod-activate]')
     runs-on: ubuntu-latest
     timeout-minutes: 20
