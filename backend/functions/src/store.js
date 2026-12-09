@@ -290,9 +290,10 @@ export async function authorizeProtectedPackageForUid(
   packageId,
   {
     createDelivery = null,
+    loadPackage = () => db.collection("packageCatalog").doc(packageId).get(),
   } = {},
 ) {
-  const packageSnapshot = await db.collection("packageCatalog").doc(packageId).get();
+  const packageSnapshot = await loadPackage();
   if (!packageSnapshot.exists) {
     return {
       authorized: false,

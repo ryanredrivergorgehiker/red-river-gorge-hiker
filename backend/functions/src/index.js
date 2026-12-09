@@ -1,8 +1,10 @@
 import { initializeApp } from "firebase-admin/app";
+import { getAuth } from "firebase-admin/auth";
 import { getFirestore } from "firebase-admin/firestore";
 import { getStorage } from "firebase-admin/storage";
 import { HttpsError, onCall, onRequest } from "firebase-functions/v2/https";
 import { ALLOWED_OPERATIONS } from "./domain.js";
+import { authorizeOwnerLocalCore } from "./ownerLocalCore.js";
 import { leaseSignerForRuntime } from "./offlineLease.js";
 import {
   createProtectedPackageDelivery,
@@ -84,6 +86,23 @@ export const rrghAccountApi = onCall(
         const packageId = request.data?.packageId;
         if (typeof packageId !== "string" || packageId.length < 1 || packageId.length > 128) {
           throw new HttpsError("invalid-argument", "A valid packageId is required.");
+        }
+
+        if (request.data.deliveryMethod !== undefined) {
+          return authorizeOwnerLocalCore({
+            data: request.data,
+            uid,
+            token: parseBearerToken(request.rawRequest.get("authorization")),
+            verifyIDToken: (token, checkRevoked) => getAuth().verifyIdToken(token, checkRevoked),
+            loadEvaluation: async (indexSHA256) => {
+              const snapshot = await db.collection("packageCatalog").doc("gorge-core")
+                .collection("ownerLocalEvaluations").doc(indexSHA256).get();
+              return snapshot.data();
+            },
+            authorize: (options) => authorizeProtectedPackageForUid(db, uid, packageId, options),
+            projectID: process.env.GCLOUD_PROJECT,
+            audit: (entry) => console.info("RRGH protected package authorization", entry),
+          });
         }
 
         return authorizeProtectedPackageForUid(db, uid, packageId, {

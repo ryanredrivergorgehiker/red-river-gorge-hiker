@@ -32,7 +32,13 @@ jobs:
   deploy-and-verify:
     # A one-time READ-ONLY audit merge must never redeploy any backend functions,
     # rebuild Gorge Base, upload packages or mutate a Firestore catalog.
-    if: ${{ !(github.event_name == 'push' && (startsWith(github.event.head_commit.message, '[regional-readonly-verification]') || startsWith(github.event.head_commit.message, '[regional-inactive-stage]') || startsWith(github.event.head_commit.message, '[regional-functions-deploy]') || startsWith(github.event.head_commit.message, '[regional-nonprod-activate]'))) }}
+    # Reserve the single pinned advance even if its purpose marker is malformed.
+    if: >-
+      !(github.event_name == 'push' &&
+      ((github.repository == 'ryanredrivergorgehiker/red-river-gorge-hiker' &&
+        github.ref == 'refs/heads/backend/phase-3-nonprod' &&
+        github.event.before == '5f03599b0656e008172838b04d2055287c7afadb') ||
+       startsWith(github.event.head_commit.message, '[regional-readonly-verification]') || startsWith(github.event.head_commit.message, '[regional-inactive-stage]') || startsWith(github.event.head_commit.message, '[regional-functions-deploy]') || startsWith(github.event.head_commit.message, '[regional-nonprod-activate]') || startsWith(github.event.head_commit.message, '[lane20-owner-local-core')))
     runs-on: ubuntu-latest
     timeout-minutes: 50
 
@@ -337,6 +343,7 @@ jobs:
       github.repository == 'ryanredrivergorgehiker/red-river-gorge-hiker' &&
       github.ref == 'refs/heads/backend/phase-3-nonprod' &&
       github.run_attempt == 1 &&
+      github.event.before != '5f03599b0656e008172838b04d2055287c7afadb' &&
       startsWith(github.event.head_commit.message, '[regional-readonly-verification]')
     runs-on: ubuntu-latest
     timeout-minutes: 12
@@ -406,6 +413,7 @@ jobs:
       github.repository == 'ryanredrivergorgehiker/red-river-gorge-hiker' &&
       github.ref == 'refs/heads/backend/phase-3-nonprod' &&
       github.run_attempt == 1 &&
+      github.event.before != '5f03599b0656e008172838b04d2055287c7afadb' &&
       startsWith(github.event.head_commit.message, '[regional-inactive-stage]')
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -488,6 +496,7 @@ jobs:
       github.repository == 'ryanredrivergorgehiker/red-river-gorge-hiker' &&
       github.ref == 'refs/heads/backend/phase-3-nonprod' &&
       github.run_attempt == 1 &&
+      github.event.before != '5f03599b0656e008172838b04d2055287c7afadb' &&
       startsWith(github.event.head_commit.message, '[regional-functions-deploy]')
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -552,6 +561,127 @@ jobs:
           done
 
 
+  owner-local-core-account-api-deploy:
+    if: >-
+      github.event_name == 'push' &&
+      github.repository == 'ryanredrivergorgehiker/red-river-gorge-hiker' &&
+      github.ref == 'refs/heads/backend/phase-3-nonprod' &&
+      github.run_attempt == 1 && !github.event.deleted &&
+      github.event.before == '5f03599b0656e008172838b04d2055287c7afadb' &&
+      github.event.head_commit.id == github.sha &&
+      github.event.head_commit.message == '[lane20-owner-local-core-account-api-d9aafca]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22.14.0'
+      - name: Verify the exact qualified source and build inputs before authentication
+        shell: bash
+        run: |
+          set -euo pipefail
+          base='5f03599b0656e008172838b04d2055287c7afadb'
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git show -s --format=%P HEAD)" = "$base"
+          test "$(git show -s --format=%B HEAD)" = '[lane20-owner-local-core-account-api-d9aafca]'
+          test "$(git rev-parse HEAD:backend)" = '0ff0f312473e858b326757d22dd99372a3eb7172'
+          git diff --check "$base" HEAD
+          git diff --name-only "$base" HEAD | diff -u - <(printf '%s\n' \
+            .github/lane20-owner-core-functions-package-lock.json \
+            .github/workflows/backend-nonprod-deploy.yml \
+            backend/functions/src/index.js \
+            backend/functions/src/ownerLocalCore.js \
+            backend/functions/src/store.js \
+            backend/functions/test/ownerLocalCore.test.js)
+          printf '%s  %s\n' 5dfbb54b7b0bb3250d2dcc558e4b558784166548e7c7e88729fbcc83e8e493d1 \
+            .github/lane20-owner-core-functions-package-lock.json | sha256sum -c -
+          cp .github/lane20-owner-core-functions-package-lock.json backend/functions/package-lock.json
+          npm ci --prefix backend/functions --ignore-scripts --no-audit --no-fund
+          node --check backend/functions/src/index.js
+          node --check backend/functions/src/ownerLocalCore.js
+          curl --disable --fail --silent --show-error --location --proto '=https' --max-time 120 \
+            -o "$RUNNER_TEMP/lane20-firebase" \
+            https://github.com/firebase/firebase-tools/releases/download/v15.30.2/firebase-tools-linux
+          printf '%s  %s\n' c831070daf997aa308f7fbe0089b1f0cf3309b0b2c16652d5812e42734e4a2f4 \
+            "$RUNNER_TEMP/lane20-firebase" | sha256sum -c -
+          chmod 700 "$RUNNER_TEMP/lane20-firebase"
+          test "$("$RUNNER_TEMP/lane20-firebase" --version)" = '15.30.2'
+          printf 'Reviewed backend commit %s, deployed backend tree %s\n' \
+            d9aafcacd49b02472cd143d54ea7c1c06a39672b "$(git rev-parse HEAD:backend)"
+      - name: Use the existing nonproduction deployment identity
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        with:
+          project_id: rrgh-nonproduction
+          workload_identity_provider: projects/843975209563/locations/global/workloadIdentityPools/github-actions/providers/rrgh-nonprod
+          service_account: github-deploy@rrgh-nonproduction.iam.gserviceaccount.com
+          create_credentials_file: true
+          export_environment_variables: true
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3
+        with:
+          project_id: rrgh-nonproduction
+      - name: Confirm both existing services and required cloud resources are already configured
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          args=(--project=rrgh-nonproduction --region=us-east5)
+          gcloud functions describe rrghAccountApi --gen2 "${args[@]}" --format=json > "$RUNNER_TEMP/lane20-account-before.json"
+          gcloud functions describe rrghPackageDownload --gen2 "${args[@]}" --format=json > "$RUNNER_TEMP/lane20-download-before.json"
+          jq -e '.environment == "GEN_2" and .state == "ACTIVE" and .buildConfig.runtime == "nodejs22" and .buildConfig.entryPoint == "rrghAccountApi" and .serviceConfig.revision == "rrghaccountapi-00015-sub" and .serviceConfig.allTrafficOnLatestRevision == true and .serviceConfig.serviceAccountEmail == "843975209563-compute@developer.gserviceaccount.com" and ((.serviceConfig.secretEnvironmentVariables // []) | length == 0)' "$RUNNER_TEMP/lane20-account-before.json" > /dev/null
+          jq -e '.state == "ACTIVE" and .serviceConfig.revision == "rrghpackagedownload-00010-fup"' "$RUNNER_TEMP/lane20-download-before.json" > /dev/null
+          gcloud run revisions describe rrghaccountapi-00015-sub "${args[@]}" --format='value(status.imageDigest)' | grep -E '(^|@)sha256:[0-9a-f]{64}$'
+          for service in rrghaccountapi rrghpackagedownload; do
+            gcloud run services get-iam-policy "$service" "${args[@]}" --format=json | jq -S . > "$RUNNER_TEMP/lane20-$service-iam-before.json"
+          done
+          gcloud services list --enabled --project=rrgh-nonproduction --format='value(config.name)' > "$RUNNER_TEMP/lane20-enabled-apis.txt"
+          for service in cloudfunctions cloudbuild artifactregistry run eventarc pubsub storage; do
+            grep -Fxq "$service.googleapis.com" "$RUNNER_TEMP/lane20-enabled-apis.txt"
+          done
+          gcloud projects get-iam-policy rrgh-nonproduction --format=json > "$RUNNER_TEMP/lane20-project-iam.json"
+          for service in eventarc pubsub; do
+            jq -e --arg role "roles/$service.serviceAgent" --arg member "serviceAccount:service-843975209563@gcp-sa-$service.iam.gserviceaccount.com" \
+              '.bindings | any(.role == $role and (.members | index($member) != null) and .condition == null)' \
+              "$RUNNER_TEMP/lane20-project-iam.json" > /dev/null
+          done
+          gcloud artifacts repositories describe gcf-artifacts --location=us-east5 --project=rrgh-nonproduction --format=json |
+            jq -e '((.cleanupPolicies // {}) | length > 0) or .labels["firebase-functions-cleanup-opted-out"] == "true"' > /dev/null
+          jq -cS '.serviceConfig' "$RUNNER_TEMP/lane20-account-before.json" | sha256sum
+          jq -cS . "$RUNNER_TEMP/lane20-download-before.json" | sha256sum
+          printf 'Baseline account and download revisions, existing service agents and registry cleanup policy verified.\n'
+      - name: Deploy only the existing nonproduction account callable
+        working-directory: backend
+        shell: bash
+        run: |
+          set -euo pipefail
+          "$RUNNER_TEMP/lane20-firebase" deploy \
+            --project rrgh-nonproduction --only functions:rrgh-account:rrghAccountApi --non-interactive
+      - name: Verify account revision and unchanged download function and access policies
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          args=(--project=rrgh-nonproduction --region=us-east5)
+          gcloud functions describe rrghAccountApi --gen2 "${args[@]}" --format=json > "$RUNNER_TEMP/lane20-account-after.json"
+          gcloud functions describe rrghPackageDownload --gen2 "${args[@]}" --format=json > "$RUNNER_TEMP/lane20-download-after.json"
+          diff -q <(jq -S . "$RUNNER_TEMP/lane20-download-before.json") <(jq -S . "$RUNNER_TEMP/lane20-download-after.json")
+          diff -q <(jq -S '.serviceConfig | del(.revision)' "$RUNNER_TEMP/lane20-account-before.json") <(jq -S '.serviceConfig | del(.revision)' "$RUNNER_TEMP/lane20-account-after.json")
+          for service in rrghaccountapi rrghpackagedownload; do
+            gcloud run services get-iam-policy "$service" "${args[@]}" --format=json | jq -S . > "$RUNNER_TEMP/lane20-$service-iam-after.json"
+            cmp "$RUNNER_TEMP/lane20-$service-iam-before.json" "$RUNNER_TEMP/lane20-$service-iam-after.json"
+          done
+          jq -e '.state == "ACTIVE" and .serviceConfig.revision != "rrghaccountapi-00015-sub" and .serviceConfig.allTrafficOnLatestRevision == true and (.buildConfig.build | type == "string")' "$RUNNER_TEMP/lane20-account-after.json" > /dev/null
+          jq '{revision:.serviceConfig.revision,build:.buildConfig.build,sourceGeneration:.buildConfig.sourceProvenance.resolvedStorageSource.generation}' "$RUNNER_TEMP/lane20-account-after.json"
+          revision=$(jq -er .serviceConfig.revision "$RUNNER_TEMP/lane20-account-after.json")
+          gcloud run revisions describe "$revision" "${args[@]}" --format='value(status.imageDigest)' | grep -E '(^|@)sha256:[0-9a-f]{64}$'
+
   regional-core-nonprod-activate-and-smoke:
     # Authenticated readback, exact staged-document activation and bounded live
     # smoke under existing nonproduction WIF identity. No producer/deploy job.
@@ -560,6 +690,7 @@ jobs:
       github.repository == 'ryanredrivergorgehiker/red-river-gorge-hiker' &&
       github.ref == 'refs/heads/backend/phase-3-nonprod' &&
       github.run_attempt == 1 &&
+      github.event.before != '5f03599b0656e008172838b04d2055287c7afadb' &&
       startsWith(github.event.head_commit.message, '[regional-nonprod-activate]')
     runs-on: ubuntu-latest
     timeout-minutes: 20
